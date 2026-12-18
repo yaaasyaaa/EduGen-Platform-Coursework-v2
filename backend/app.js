@@ -2,6 +2,7 @@ import express from 'express'
 import cors from 'cors'
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const app = express()
 app.use(cors())
@@ -23,12 +24,35 @@ const MOCK_TASKS = [
   { id: 'db4', type: 'test', topic: 'Базы данных', question: 'Оператор для выборки данных?', options: ['INSERT', 'UPDATE', 'SELECT', 'DELETE'], correctAnswer: 2, explanation: 'SELECT.' }
 ]
 
-const DB_PATH = path.resolve(process.env.DB_PATH || 'db.json')
+const __filename = fileURLToPath(import.meta.url)
+const __dirname = path.dirname(__filename)
+const DB_PATH = process.env.DB_PATH
+  ? path.resolve(process.env.DB_PATH)
+  : path.join(__dirname, 'db.json')
 
 function loadDb() {
+  if (!fs.existsSync(DB_PATH)) {
+    return { variants: [], results: [] }
+  }
   try {
-    return JSON.parse(fs.readFileSync(DB_PATH, 'utf8'))
-  } catch {
+    const raw = fs.readFileSync(DB_PATH, 'utf8')
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object') {
+      throw new Error('Некорректный формат db.json')
+    }
+    return {
+      variants: Array.isArray(parsed.variants) ? parsed.variants : [],
+      results: Array.isArray(parsed.results) ? parsed.results : []
+    }
+  } catch (error) {
+    console.error(`Ошибка чтения ${DB_PATH}:`, error.message)
+    const backupPath = `${DB_PATH}.broken`
+    try {
+      fs.copyFileSync(DB_PATH, backupPath)
+      console.error(`Повреждённый файл сохранён как ${backupPath}`)
+    } catch {
+      // ignore
+    }
     return { variants: [], results: [] }
   }
 }
@@ -37,12 +61,29 @@ function saveDb() {
   fs.writeFileSync(DB_PATH, JSON.stringify({ variants: variantsDb, results: resultsDb }, null, 2))
 }
 
+const toPublicTask = (task) => {
+  const rest = { ...task }
+  delete rest.correctAnswer
+  return rest
+}
+
+const toPublicVariant = (variant) => ({
+  ...variant,
+  tasks: (variant.tasks || []).map(toPublicTask)
+})
+
 const db = loadDb()
 let variantsDb = db.variants || []
 let resultsDb = db.results || []
 
-app.get('/api/tasks', (req, res) => {
-  res.json(MOCK_TASKS)
+app.get('/api/tasks', (_req, res) => {
+  res.json(MOCK_TASKS.map(toPublicTask))
+})
+
+app.get('/api/variants/:id', (req, res) => {
+  const variant = variantsDb.find((v) => v.id === req.params.id)
+  if (!variant) return res.status(404).json({ error: 'Вариант не найден' })
+  res.json(toPublicVariant(variant))
 })
 
 app.post('/api/variants', (req, res) => {
@@ -56,26 +97,24 @@ app.get('/api/variants', (req, res) => {
   res.json(variantsDb)
 })
 
-app.get('/api/variants/:id', (req, res) => {
-  const variant = variantsDb.find(v => v.id === req.params.id)
-  if (variant) {
-    res.json(variant)
-  } else {
-    res.status(404).json({ error: 'Вариант не найден' })
-  }
-})
-
 app.delete('/api/variants/:id', (req, res) => {
-  variantsDb = variantsDb.filter(v => v.id !== req.params.id)
+  variantsDb = variantsDb.filter((v) => v.id !== req.params.id)
   saveDb()
   res.json({ success: true })
 })
 
 app.post('/api/check', (req, res) => {
-  const { variantId, studentName, tasks = [], answers = {} } = req.body
+  const { variantId, studentName, answers = {} } = req.body
+
+  const variant = variantsDb.find((v) => v.id === variantId)
+  if (!variant) {
+    return res.status(404).json({ error: 'Вариант не найден' })
+  }
+
+  const tasks = variant.tasks || []
   let correctTasks = 0
 
-  const details = tasks.map(task => {
+  const details = tasks.map((task) => {
     const studentAnswer = (answers[task.id] || '').trim()
     let isCorrect = false
     let finalExplanation = task.explanation
@@ -118,8 +157,7 @@ app.post('/api/check', (req, res) => {
   }))
   const storedResult = { totalTasks: tasks.length, correctTasks, details: fullDetails }
 
-  const variant = variantsDb.find(v => v.id === variantId)
-  const variantTitle = variant ? variant.title : 'Сданный вариант'
+  const variantTitle = variant.title || 'Сданный вариант'
 
   resultsDb.push({ id: Date.now().toString(), studentName, variantTitle, result: storedResult })
   saveDb()
@@ -133,12 +171,12 @@ app.get('/api/results', (req, res) => {
 app.put('/api/results/:recordId/task/:taskId', (req, res) => {
   const { recordId, taskId } = req.params
   const { correct } = req.body
-  const record = resultsDb.find(r => r.id === recordId)
+  const record = resultsDb.find((r) => r.id === recordId)
   if (record) {
-    const detail = record.result.details.find(d => d.taskId === taskId)
+    const detail = record.result.details.find((d) => d.taskId === taskId)
     if (detail) {
       detail.correct = correct
-      record.result.correctTasks = record.result.details.filter(d => d.correct).length
+      record.result.correctTasks = record.result.details.filter((d) => d.correct).length
     }
   }
   saveDb()

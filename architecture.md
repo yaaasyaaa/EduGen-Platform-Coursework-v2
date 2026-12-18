@@ -29,7 +29,8 @@
 ### Структура `backend`:
 * `app.js` — Express-приложение: маршруты API, логика проверки ответов, загрузка/сохранение данных в `db.json`.
 * `server.js` — точка входа, запускает `app.listen(3001)`.
-* `tests/check.test.js` — тесты серверной проверки и ручной корректировки (Jest + Supertest).
+* `tests/check.test.js` — тесты серверной проверки, вариантов и ручной корректировки (Jest + Supertest).
+* `tests/db.test.js` — тесты загрузки/сохранения `db.json` (обработка отсутствующего и повреждённого файла).
 * `eslint.config.js` — конфигурация ESLint (flat config).
 * `db.json` — локальный файл хранения вариантов и результатов (в `.gitignore`).
 
@@ -51,12 +52,13 @@
 * `GET /api/variants` — список созданных вариантов.
 * `GET /api/variants/:id` — получение варианта по `id` (404, если не найден).
 * `DELETE /api/variants/:id` — удаление варианта.
-* `POST /api/check` — отправка ответов студентом. Сервер проверяет тесты по индексу, теорию — по длине (не менее 15 символов) и наличию ключевого слова. Возвращает детальный результат **без поля `correctAnswer`**, чтобы ключи не были доступны студенту.
+* `POST /api/check` — отправка ответов студентом. Сервер берёт задания **из сохранённого варианта по `variantId`**, а не из тела запроса, поэтому клиент не может подменить эталонные ответы. Тесты проверяются по индексу, теория — по длине (не менее 15 символов) и наличию ключевого слова. Возвращает детальный результат **без поля `correctAnswer`**.
 * `GET /api/results` — получение преподавателем списка всех сданных работ (с `correctAnswer` в `details`, чтобы преподаватель видел правильный ответ).
 * `PUT /api/results/:recordId/task/:taskId` — ручная корректировка статуса ответа преподавателем с пересчётом `correctTasks`.
 * `DELETE /api/results` — сброс всей статистики.
+* `GET /api/tasks` и `GET /api/variants/:id` возвращают задания **без поля `correctAnswer`** (функции `toPublicTask` / `toPublicVariant`), чтобы студент не мог подсмотреть правильный ответ.
 
-**Хранение данных:** варианты и результаты сохраняются в `db.json` через `fs.writeFileSync` (функция `saveDb`) после каждого изменения и загружаются при старте через `fs.readFileSync` (функция `loadDb`). Данные переживают перезапуск сервера. В MVP используется файловое хранилище вместо полноценной СУБД.
+**Хранение данных:** варианты и результаты сохраняются в `db.json` через `fs.writeFileSync` (`saveDb`) после каждого изменения и загружаются при старте через `fs.readFileSync` (`loadDb`). Путь к файлу привязан к директории модуля (`fileURLToPath`/`__dirname`), а не к текущей рабочей директории. Если `db.json` отсутствует — стартуем с пустыми массивами; если файл повреждён — он логируется, копируется в `db.json.broken`, после чего сервер продолжает работу с пустыми массивами. Данные переживают перезапуск сервера. В MVP используется файловое хранилище вместо полноценной СУБД.
 
 ## 3. Используемые библиотеки и их версии
 **Frontend и UI-библиотека:**
@@ -96,6 +98,8 @@
 Взаимодействие с сервером происходит через модуль `frontend/src/api/tasksApi.ts`, который использует нативный браузерный `fetch` для обмена JSON-данными с `backend` по адресу `http://localhost:3001`.
 
 ## 7. Тестирование и качество кода
-* **Backend:** Jest + Supertest, 23 теста (`tests/check.test.js`), покрытие `app.js` около 95% строк; ESLint flat config (`eslint.config.js`).
-* **Frontend:** Jest + React Testing Library, 36 тестов (страницы, компоненты, API-слой, роутинг), покрытие около 90% строк; ESLint.
+* **Backend:** Jest + Supertest, **28 тестов** (`tests/check.test.js`, `tests/db.test.js`), покрытие `app.js` — **99.04% Statements / 98.93% Lines / 100% Functions / 76.74% Branches**; ESLint flat config (`eslint.config.js`) с правилами форматирования.
+* **Frontend:** Jest + React Testing Library, **36 тестов** (страницы, компоненты, API-слой, роутинг), покрытие — **94.55% Statements / 95.95% Lines / 90.42% Functions / 81.11% Branches**; ESLint.
 * **UI-библиотека:** Jest + React Testing Library, тесты на каждый компонент; ESLint.
+* В `frontend/jest.config.ts` заданы `collectCoverageFrom` и `coverageThreshold` (Statements ≥ 80, Branches ≥ 60, Functions ≥ 80, Lines ≥ 80), поэтому `npm run test:coverage` падает при регрессии покрытия.
+* Команды воспроизведения: `cd backend && npm run test:coverage`, `cd frontend && npm run test:coverage`, `cd ui-library && npm run test:coverage`.

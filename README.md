@@ -64,10 +64,10 @@ npm run test:coverage
 ```
 
 Актуальные показатели на момент сдачи:
-- **backend:** 23 теста (Jest + Supertest), покрытие `app.js` около 95% строк;
-- **frontend:** 36 тестов (Jest + React Testing Library), покрытие около 90% строк;
+- **backend:** 28 тестов (Jest + Supertest), покрытие `app.js` - 99.04% Statements, 98.93% Lines, 100% Functions, 76.74% Branches;
+- **frontend:** 36 тестов (Jest + React Testing Library), 94.55% Statements, 95.95% Lines, 90.42% Functions, 81.11% Branches;
 - **ui-library:** тесты на каждый компонент;
-- **линтинг:** `frontend`, `backend` и `ui-library` — без ошибок.
+- **линтинг:** `frontend`, `backend` и `ui-library` - без ошибок.
 
 ## Скриншоты работы приложения
 

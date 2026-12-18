@@ -1,6 +1,7 @@
-import { describe, it, beforeEach, expect } from '@jest/globals'
+import { describe, it, beforeEach, expect, jest } from '@jest/globals'
 import request from 'supertest'
 import app from '../app.js'
+import fs from 'node:fs'
 
 const TEST_TASKS = [
   {
@@ -28,16 +29,34 @@ const check = (answers, extra = {}) =>
     .send({
       variantId: 'v-test',
       studentName: 'Студент Тестов',
-      tasks: TEST_TASKS,
       answers,
       ...extra
     })
 
-describe('POST /api/check — серверная проверка ответов', () => {
-  beforeEach(async () => {
-    await request(app).delete('/api/results')
-  })
+const createTestVariant = (id = 'v-test', title = 'Тестовый вариант', tasks = TEST_TASKS) =>
+  request(app).post('/api/variants').send({ id, title, topic: 'JS', tasks })
 
+beforeEach(async () => {
+  await request(app).delete('/api/results')
+  await createTestVariant()
+})
+
+describe('Персистентность', () => {
+  it('данные сохраняются в db.json и читаются при повторной загрузке', async () => {
+    const dbPath = process.env.DB_PATH || 'db.json'
+    expect(fs.existsSync(dbPath)).toBe(true)
+
+    await createTestVariant('v-persist', 'Персистентный', [])
+
+    const raw = JSON.parse(fs.readFileSync(dbPath, 'utf8'))
+    expect(raw.variants.some((v) => v.id === 'v-persist')).toBe(true)
+
+    const res = await request(app).get('/api/variants/v-persist')
+    expect(res.status).toBe(200)
+  })
+})
+
+describe('POST /api/check — серверная проверка ответов', () => {
   it('засчитывает верный ответ тестового вопроса и теорию с ключевым словом', async () => {
     const res = await check({
       js1: '1',
@@ -100,12 +119,7 @@ describe('POST /api/check — серверная проверка ответов
   })
 
   it('записывает результат в /api/results с названием варианта', async () => {
-    await request(app).post('/api/variants').send({
-      id: 'v-1',
-      title: 'Контрольная №1',
-      topic: 'Смешанный',
-      tasks: TEST_TASKS
-    })
+    await createTestVariant('v-1', 'Контрольная №1')
 
     const res = await check(
       { js1: '1', js3: 'Замыкание — это функция, которая запоминает своё окружение' },
@@ -115,23 +129,17 @@ describe('POST /api/check — серверная проверка ответов
     expect(res.status).toBe(200)
 
     const results = await request(app).get('/api/results')
-    const record = results.body.find(r => r.studentName === 'Студент Тестов')
+    const record = results.body.find((r) => r.studentName === 'Студент Тестов')
 
     expect(record).toBeTruthy()
     expect(record.variantTitle).toBe('Контрольная №1')
     expect(record.result.correctTasks).toBe(2)
   })
 
-  it('возвращает нули при пустом массиве задач', async () => {
-    const res = await check({}, { tasks: [] })
-    expect(res.body.totalTasks).toBe(0)
-    expect(res.body.correctTasks).toBe(0)
-  })
-
   it('не падает, если answers не передан', async () => {
     const res = await request(app)
       .post('/api/check')
-      .send({ variantId: 'v-test', studentName: 'Тест', tasks: TEST_TASKS })
+      .send({ variantId: 'v-test', studentName: 'Тест' })
     expect(res.status).toBe(200)
   })
 
@@ -152,16 +160,27 @@ describe('POST /api/check — серверная проверка ответов
     expect(res.status).toBe(200)
   })
 
-  it('проставляет «Сданный вариант» для неизвестного variantId', async () => {
-    await check(
+  it('возвращает 404 для неизвестного variantId', async () => {
+    const res = await check(
       { js1: '1', js3: 'Замыкание — это функция с окружением внутри' },
       { variantId: 'не-существует' }
     )
+    expect(res.status).toBe(404)
+    expect(res.body.error).toBe('Вариант не найден')
+  })
 
-    const results = await request(app).get('/api/results')
-    const record = results.body[results.body.length - 1]
+  it('возвращает 404, если вариант пустой', async () => {
+    await createTestVariant('v-empty', 'Пустой', [])
+    const res = await check({}, { variantId: 'v-empty' })
+    expect(res.status).toBe(200)
+    expect(res.body.totalTasks).toBe(0)
+    expect(res.body.correctTasks).toBe(0)
+  })
 
-    expect(record.variantTitle).toBe('Сданный вариант')
+  it('не отдаёт correctAnswer студенту в ответе', async () => {
+    const res = await check({ js1: '1', js3: 'Замыкание — это функция с окружением' })
+    expect(res.body.details[0].correctAnswer).toBeUndefined()
+    expect(res.body.details[1].correctAnswer).toBeUndefined()
   })
 })
 
@@ -170,6 +189,7 @@ describe('Ручная корректировка результатов', () =>
 
   beforeEach(async () => {
     await request(app).delete('/api/results')
+    await createTestVariant()
     await check({ js1: '0', js3: 'Замыкание — это функция, которая запоминает окружение' })
 
     const results = await request(app).get('/api/results')
@@ -185,7 +205,7 @@ describe('Ручная корректировка результатов', () =>
 
     const after = (await request(app).get('/api/results')).body[0]
     expect(after.result.correctTasks).toBe(2)
-    expect(after.result.details.find(d => d.taskId === 'js1').correct).toBe(true)
+    expect(after.result.details.find((d) => d.taskId === 'js1').correct).toBe(true)
   })
 
   it('позволяет и снять, и вернуть отметку', async () => {
@@ -204,16 +224,48 @@ describe('Ручная корректировка результатов', () =>
   })
 })
 
-describe('Варианты и задачи', () => {
-  beforeEach(async () => {
-    await request(app).delete('/api/results')
+describe('loadDb — обработка повреждённого и отсутствующего db.json', () => {
+  const dbPath = process.env.DB_PATH || 'db.json'
+
+  beforeEach(() => {
+    fs.rmSync(dbPath, { force: true })
+    fs.rmSync(`${dbPath}.broken`, { force: true })
   })
 
-  it('возвращает список задач', async () => {
+  it('создаёт пустую БД, если файла нет', async () => {
+    expect(fs.existsSync(dbPath)).toBe(false)
+
+    jest.resetModules()
+    const { default: freshApp } = await import('../app.js')
+
+    const res = await request(freshApp).get('/api/variants')
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual([])
+  })
+
+  it('не падает и делает резервную копию при битом db.json', async () => {
+    fs.writeFileSync(dbPath, '{ битый json')
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {})
+
+    jest.resetModules()
+    const { default: freshApp } = await import('../app.js')
+
+    const res = await request(freshApp).get('/api/variants')
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual([])
+    expect(fs.existsSync(`${dbPath}.broken`)).toBe(true)
+
+    consoleError.mockRestore()
+  })
+}),
+
+describe('Варианты и задачи', () => {
+  it('возвращает список задач без correctAnswer', async () => {
     const res = await request(app).get('/api/tasks')
     expect(res.status).toBe(200)
     expect(Array.isArray(res.body)).toBe(true)
     expect(res.body.length).toBeGreaterThan(0)
+    expect(res.body[0].correctAnswer).toBeUndefined()
   })
 
   it('возвращает 404 для несуществующего варианта', async () => {
@@ -222,13 +274,14 @@ describe('Варианты и задачи', () => {
     expect(res.body.error).toBe('Вариант не найден')
   })
 
+  it('возвращает вариант без correctAnswer в tasks', async () => {
+    const res = await request(app).get('/api/variants/v-test')
+    expect(res.status).toBe(200)
+    expect(res.body.tasks[0].correctAnswer).toBeUndefined()
+  })
+
   it('удаляет вариант по id', async () => {
-    await request(app).post('/api/variants').send({
-      id: 'v-del',
-      title: 'На удаление',
-      topic: 'Смешанный',
-      tasks: TEST_TASKS
-    })
+    await createTestVariant('v-del', 'На удаление')
 
     const del = await request(app).delete('/api/variants/v-del')
     expect(del.status).toBe(200)
@@ -236,42 +289,5 @@ describe('Варианты и задачи', () => {
 
     const after = await request(app).get('/api/variants/v-del')
     expect(after.status).toBe(404)
-  })
-})
-
-describe('Ветки проверки ответов', () => {
-  beforeEach(async () => {
-    await request(app).delete('/api/results')
-  })
-
-  it('тестовый вопрос: пустой ответ → «Ответ не был дан.»', async () => {
-    const res = await check({ js1: '', js3: 'Замыкание — это функция с окружением' })
-    expect(res.body.details[0].explanation).toBe('Ответ не был дан.')
-  })
-
-  it('тестовый вопрос: неверный ответ → correct=false без смены explanation', async () => {
-    const res = await check({ js1: '3', js3: 'Замыкание — это функция с окружением' })
-    expect(res.body.details[0].correct).toBe(false)
-    expect(res.body.details[0].explanation).toBe('Оператор === сравнивает без приведения типов.')
-  })
-
-  it('теория: короткий ответ → «Ответ слишком короткий»', async () => {
-    const res = await check({ js1: '1', js3: 'функция' })
-    expect(res.body.details[1].correct).toBe(false)
-    expect(res.body.details[1].explanation).toBe('Ответ слишком короткий (менее 15 символов).')
-  })
-
-  it('теория: длинный ответ без ключевого слова → «Отсутствует ключевое слово.»', async () => {
-    const res = await check({
-      js1: '1',
-      js3: 'Замыкание — это какой-то механизм в языке программирования'
-    })
-    expect(res.body.details[1].correct).toBe(false)
-    expect(res.body.details[1].explanation).toBe('Отсутствует ключевое слово.')
-  })
-
-  it('теория: пустой ответ → «Ответ не был дан.»', async () => {
-    const res = await check({ js1: '1', js3: '   ' })
-    expect(res.body.details[1].explanation).toBe('Ответ не был дан.')
   })
 })

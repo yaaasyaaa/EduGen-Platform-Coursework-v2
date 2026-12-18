@@ -15,7 +15,7 @@ export default {
           esModuleInterop: true,
           allowSyntheticDefaultImports: true,
           allowJs: true,
-          types: ["jest", "node", "@testing-library/jest-dom"] 
+          types: ['jest', 'node', '@testing-library/jest-dom']
         }
       }
     ]
@@ -29,5 +29,19 @@ export default {
     '^react-dom$': '<rootDir>/node_modules/react-dom',
     '^react/jsx-runtime$': '<rootDir>/node_modules/react/jsx-runtime',
     '\\.(css|less|scss|sass)$': 'identity-obj-proxy'
+  },
+  collectCoverageFrom: [
+    'src/**/*.{ts,tsx}',
+    '!src/**/*.test.{ts,tsx}',
+    '!src/main.tsx',
+    '!src/setupTests.ts'
+  ],
+  coverageThreshold: {
+    global: {
+      statements: 80,
+      branches: 60,
+      functions: 80,
+      lines: 80
+    }
   }
 }
