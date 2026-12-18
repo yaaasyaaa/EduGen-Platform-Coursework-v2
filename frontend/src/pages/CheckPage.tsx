@@ -19,7 +19,7 @@ export const CheckPage: React.FC = () => {
 
   const handleToggle = async (recordId: string, taskId: string, current: boolean) => {
     await tasksApi.updateStudentResult(recordId, taskId, !current)
-    loadResults() // Перезагружаем данные после изменения
+    loadResults()
   }
 
   return (
@@ -34,20 +34,53 @@ export const CheckPage: React.FC = () => {
               <p style={{ fontWeight: 'bold', marginBottom: '15px' }}>
                 Результат: {row.result.correctTasks} / {row.result.totalTasks}
               </p>
-              
+
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                {row.result.details.map(d => (
-                  <div key={d.taskId} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '10px', backgroundColor: '#f8fafc', borderRadius: '6px' }}>
-                    <StatusBadge status={d.correct ? 'correct' : 'incorrect'} />
-                    <span style={{ flex: 1 }}>{d.taskQuestion}</span>
-                    <button 
-                      onClick={() => handleToggle(row.id, d.taskId, d.correct)}
-                      style={{ padding: '5px 10px', cursor: 'pointer', borderRadius: '4px', border: '1px solid #cbd5e1', background: 'white' }}
+                {row.result.details.map(d => {
+                  const correctText =
+                    d.options && typeof d.correctAnswer === 'number' && d.options[d.correctAnswer] !== undefined
+                      ? `${String.fromCharCode(65 + d.correctAnswer)}. ${d.options[d.correctAnswer]}`
+                      : d.correctAnswer !== undefined
+                        ? String(d.correctAnswer)
+                        : '—'
+
+                  return (
+                    <div
+                      key={d.taskId}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'flex-start',
+                        gap: '10px',
+                        padding: '10px',
+                        backgroundColor: '#f8fafc',
+                        borderRadius: '6px'
+                      }}
                     >
-                      Изменить статус
-                    </button>
-                  </div>
-                ))}
+                      <StatusBadge status={d.correct ? 'correct' : 'incorrect'} />
+                      <div style={{ flex: 1 }}>
+                        <div>{d.taskQuestion}</div>
+                        <div style={{ fontSize: '0.9rem', color: '#475569', marginTop: '4px' }}>
+                          Ответ студента: <strong>{d.studentAnswer || '—'}</strong>
+                        </div>
+                        <div style={{ fontSize: '0.9rem', color: '#166534', marginTop: '2px' }}>
+                          Правильный ответ: <strong>{correctText}</strong>
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => handleToggle(row.id, d.taskId, d.correct)}
+                        style={{
+                          padding: '5px 10px',
+                          cursor: 'pointer',
+                          borderRadius: '4px',
+                          border: '1px solid #cbd5e1',
+                          background: 'white'
+                        }}
+                      >
+                        Изменить статус
+                      </button>
+                    </div>
+                  )
+                })}
               </div>
             </Card>
           ))}

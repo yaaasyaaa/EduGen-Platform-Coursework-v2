@@ -25,7 +25,6 @@ export const GeneratePage: React.FC = () => {
     setSelectedIds(prev => prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id])
   }
 
-  // ДОБАВИЛИ ASYNC/AWAIT
   const handleCreateManual = async () => {
     if (selectedIds.length === 0) return alert('Выберите задания!')
     const selected = tasks.filter(t => selectedIds.includes(t.id))
@@ -35,7 +34,6 @@ export const GeneratePage: React.FC = () => {
     setSelectedIds([])
   }
 
-  // ДОБАВИЛИ ASYNC/AWAIT
   const handleCreateRandom = async () => {
     const selected = [...tasks].sort(() => 0.5 - Math.random()).slice(0, randomCount)
     const variant = await tasksApi.createVariant(title, selected)
@@ -48,10 +46,10 @@ export const GeneratePage: React.FC = () => {
       <div style={{ maxHeight: '400px', overflowY: 'auto', paddingRight: '10px' }}>
         {list.map(task => (
           <label key={task.id} style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', padding: '12px', borderBottom: '1px solid #e2e8f0', cursor: 'pointer' }}>
-            <input 
-              type="checkbox" 
-              checked={selectedIds.includes(task.id)} 
-              onChange={() => toggleTask(task.id)} 
+            <input
+              type="checkbox"
+              checked={selectedIds.includes(task.id)}
+              onChange={() => toggleTask(task.id)}
               style={{ width: '18px', height: '18px', marginTop: '3px' }}
             />
             <span style={{ fontSize: '0.95rem' }}>{task.question}</span>
@@ -67,14 +65,14 @@ export const GeneratePage: React.FC = () => {
 
       <div style={{ marginBottom: '20px', maxWidth: '400px' }}>
         <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>Название варианта:</label>
-        <input 
-          type="text" 
-          value={title} 
-          onChange={e => setTitle(e.target.value)} 
+        <input
+          type="text"
+          value={title}
+          onChange={e => setTitle(e.target.value)}
           style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
         />
       </div>
-      
+
       <div style={{ display: 'flex', gap: '15px', marginBottom: '20px' }}>
         <Button onClick={() => { setMode('random'); setCreatedVariant(null) }}>🎲 Авто</Button>
         <Button onClick={() => { setMode('manual'); setCreatedVariant(null) }}>✍️ Вручную</Button>
@@ -83,11 +81,11 @@ export const GeneratePage: React.FC = () => {
       {mode === 'random' ? (
         <Card title="Случайная генерация">
           <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
-            <input 
-              type="number" 
-              value={randomCount} 
-              onChange={e => setRandomCount(Number(e.target.value))} 
-              style={{ width: '80px', padding: '10px', borderRadius: '6px', border: '1px solid #ccc' }} 
+            <input
+              type="number"
+              value={randomCount}
+              onChange={e => setRandomCount(Number(e.target.value))}
+              style={{ width: '80px', padding: '10px', borderRadius: '6px', border: '1px solid #ccc' }}
             />
             <Button onClick={handleCreateRandom}>Сгенерировать</Button>
           </div>
