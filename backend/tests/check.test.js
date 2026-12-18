@@ -3,6 +3,8 @@ import request from 'supertest'
 import app from '../app.js'
 import fs from 'node:fs'
 
+const TEACHER_AUTH = { Authorization: 'Bearer teacher-secret' }
+
 const TEST_TASKS = [
   {
     id: 'js1',
@@ -23,6 +25,12 @@ const TEST_TASKS = [
   }
 ]
 
+const createTestVariant = (id = 'v-test', title = 'Тестовый вариант', tasks = TEST_TASKS) =>
+  request(app)
+    .post('/api/variants')
+    .set(TEACHER_AUTH)
+    .send({ id, title, topic: 'JS', tasks })
+
 const check = (answers, extra = {}) =>
   request(app)
     .post('/api/check')
@@ -33,12 +41,40 @@ const check = (answers, extra = {}) =>
       ...extra
     })
 
-const createTestVariant = (id = 'v-test', title = 'Тестовый вариант', tasks = TEST_TASKS) =>
-  request(app).post('/api/variants').send({ id, title, topic: 'JS', tasks })
-
 beforeEach(async () => {
-  await request(app).delete('/api/results')
+  await request(app).delete('/api/results').set(TEACHER_AUTH)
   await createTestVariant()
+})
+
+describe('Авторизация управляющих API', () => {
+  it('GET /api/variants без токена возвращает 401', async () => {
+    const res = await request(app).get('/api/variants')
+    expect(res.status).toBe(401)
+    expect(res.body.error).toBe('Требуется авторизация преподавателя')
+  })
+
+  it('GET /api/results без токена возвращает 401', async () => {
+    const res = await request(app).get('/api/results')
+    expect(res.status).toBe(401)
+  })
+
+  it('POST /api/variants без токена возвращает 401', async () => {
+    const res = await request(app).post('/api/variants').send({
+      id: 'v-anon',
+      title: 'Без токена',
+      topic: 'JS',
+      tasks: []
+    })
+    expect(res.status).toBe(401)
+  })
+
+  it('POST /api/variants с токеном проходит', async () => {
+    const res = await request(app)
+      .post('/api/variants')
+      .set(TEACHER_AUTH)
+      .send({ id: 'v-auth', title: 'С токеном', topic: 'JS', tasks: [] })
+    expect(res.status).toBe(200)
+  })
 })
 
 describe('Персистентность', () => {
@@ -128,7 +164,7 @@ describe('POST /api/check — серверная проверка ответов
 
     expect(res.status).toBe(200)
 
-    const results = await request(app).get('/api/results')
+    const results = await request(app).get('/api/results').set(TEACHER_AUTH)
     const record = results.body.find((r) => r.studentName === 'Студент Тестов')
 
     expect(record).toBeTruthy()
@@ -146,16 +182,17 @@ describe('POST /api/check — серверная проверка ответов
   it('создаёт несколько записей при повторной сдаче', async () => {
     await check({ js1: '1', js3: 'Замыкание — это функция с окружением' })
     await check({ js1: '0', js3: 'Замыкание — это функция с окружением' })
-    const results = await request(app).get('/api/results')
+    const results = await request(app).get('/api/results').set(TEACHER_AUTH)
     expect(results.body.length).toBe(2)
   })
 
   it('не падает при ручной правке несуществующего taskId', async () => {
     await check({ js1: '1', js3: 'Замыкание — это функция с окружением' })
-    const results = await request(app).get('/api/results')
+    const results = await request(app).get('/api/results').set(TEACHER_AUTH)
     const id = results.body[0].id
     const res = await request(app)
       .put(`/api/results/${id}/task/несуществующий`)
+      .set(TEACHER_AUTH)
       .send({ correct: true })
     expect(res.status).toBe(200)
   })
@@ -169,7 +206,7 @@ describe('POST /api/check — серверная проверка ответов
     expect(res.body.error).toBe('Вариант не найден')
   })
 
-  it('возвращает 404, если вариант пустой', async () => {
+  it('возвращает 200 и нули, если вариант пустой', async () => {
     await createTestVariant('v-empty', 'Пустой', [])
     const res = await check({}, { variantId: 'v-empty' })
     expect(res.status).toBe(200)
@@ -188,39 +225,46 @@ describe('Ручная корректировка результатов', () =>
   let recordId
 
   beforeEach(async () => {
-    await request(app).delete('/api/results')
+    await request(app).delete('/api/results').set(TEACHER_AUTH)
     await createTestVariant()
     await check({ js1: '0', js3: 'Замыкание — это функция, которая запоминает окружение' })
 
-    const results = await request(app).get('/api/results')
+    const results = await request(app).get('/api/results').set(TEACHER_AUTH)
     recordId = results.body[results.body.length - 1].id
   })
 
   it('пересчитывает correctTasks при исправлении оценки преподавателем', async () => {
-    expect((await request(app).get('/api/results')).body[0].result.correctTasks).toBe(1)
+    expect((await request(app).get('/api/results').set(TEACHER_AUTH)).body[0].result.correctTasks).toBe(1)
 
     await request(app)
       .put(`/api/results/${recordId}/task/js1`)
+      .set(TEACHER_AUTH)
       .send({ correct: true })
 
-    const after = (await request(app).get('/api/results')).body[0]
+    const after = (await request(app).get('/api/results').set(TEACHER_AUTH)).body[0]
     expect(after.result.correctTasks).toBe(2)
     expect(after.result.details.find((d) => d.taskId === 'js1').correct).toBe(true)
   })
 
   it('позволяет и снять, и вернуть отметку', async () => {
-    await request(app).put(`/api/results/${recordId}/task/js3`).send({ correct: false })
-    expect((await request(app).get('/api/results')).body[0].result.correctTasks).toBe(0)
+    await request(app)
+      .put(`/api/results/${recordId}/task/js3`)
+      .set(TEACHER_AUTH)
+      .send({ correct: false })
+    expect((await request(app).get('/api/results').set(TEACHER_AUTH)).body[0].result.correctTasks).toBe(0)
 
-    await request(app).put(`/api/results/${recordId}/task/js3`).send({ correct: true })
-    expect((await request(app).get('/api/results')).body[0].result.correctTasks).toBe(1)
+    await request(app)
+      .put(`/api/results/${recordId}/task/js3`)
+      .set(TEACHER_AUTH)
+      .send({ correct: true })
+    expect((await request(app).get('/api/results').set(TEACHER_AUTH)).body[0].result.correctTasks).toBe(1)
   })
 
   it('очищает все результаты без падения', async () => {
-    const res = await request(app).delete('/api/results')
+    const res = await request(app).delete('/api/results').set(TEACHER_AUTH)
 
     expect(res.status).toBe(200)
-    expect((await request(app).get('/api/results')).body).toEqual([])
+    expect((await request(app).get('/api/results').set(TEACHER_AUTH)).body).toEqual([])
   })
 })
 
@@ -238,7 +282,7 @@ describe('loadDb — обработка повреждённого и отсут
     jest.resetModules()
     const { default: freshApp } = await import('../app.js')
 
-    const res = await request(freshApp).get('/api/variants')
+    const res = await request(freshApp).get('/api/variants').set(TEACHER_AUTH)
     expect(res.status).toBe(200)
     expect(res.body).toEqual([])
   })
@@ -250,14 +294,14 @@ describe('loadDb — обработка повреждённого и отсут
     jest.resetModules()
     const { default: freshApp } = await import('../app.js')
 
-    const res = await request(freshApp).get('/api/variants')
+    const res = await request(freshApp).get('/api/variants').set(TEACHER_AUTH)
     expect(res.status).toBe(200)
     expect(res.body).toEqual([])
     expect(fs.existsSync(`${dbPath}.broken`)).toBe(true)
 
     consoleError.mockRestore()
   })
-}),
+})
 
 describe('Варианты и задачи', () => {
   it('возвращает список задач без correctAnswer', async () => {
@@ -283,7 +327,7 @@ describe('Варианты и задачи', () => {
   it('удаляет вариант по id', async () => {
     await createTestVariant('v-del', 'На удаление')
 
-    const del = await request(app).delete('/api/variants/v-del')
+    const del = await request(app).delete('/api/variants/v-del').set(TEACHER_AUTH)
     expect(del.status).toBe(200)
     expect(del.body.success).toBe(true)
 

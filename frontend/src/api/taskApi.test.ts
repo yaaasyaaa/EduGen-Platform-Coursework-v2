@@ -1,6 +1,6 @@
 import { tasksApi } from './tasksApi'
 
-const mockFetch = (body: unknown, ok = true) =>
+const mockJson = (body: unknown, ok = true) =>
   jest.fn().mockResolvedValue({
     ok,
     json: () => Promise.resolve(body)
@@ -15,7 +15,7 @@ const lastCall = (): [string, RequestInit] => {
 }
 
 beforeEach(() => {
-  globalThis.fetch = mockFetch([]) as unknown as typeof fetch
+  globalThis.fetch = mockJson([]) as unknown as typeof fetch
 })
 
 test('getAllTasks запрашивает /tasks', async () => {
@@ -24,7 +24,7 @@ test('getAllTasks запрашивает /tasks', async () => {
 })
 
 test('createVariant отправляет POST /variants и возвращает результат', async () => {
-  globalThis.fetch = mockFetch({ id: 'v1', title: 'T' }) as unknown as typeof fetch
+  globalThis.fetch = mockJson({ id: 'v1', title: 'T' }) as unknown as typeof fetch
   const result = await tasksApi.createVariant('T', [
     { id: 'js1', type: 'test', topic: 'JS', question: 'Q', options: ['a'], correctAnswer: 0, explanation: 'e' }
   ])
@@ -42,25 +42,26 @@ test('getAllVariants запрашивает /variants', async () => {
 })
 
 test('getVariantById возвращает null при 404', async () => {
-  globalThis.fetch = mockFetch({}, false) as unknown as typeof fetch
+  globalThis.fetch = mockJson({}, false) as unknown as typeof fetch
   const result = await tasksApi.getVariantById('нет')
 
   expect(result).toBeNull()
 })
 
 test('getVariantById возвращает вариант при 200', async () => {
-  globalThis.fetch = mockFetch({ id: 'v1' }) as unknown as typeof fetch
+  globalThis.fetch = mockJson({ id: 'v1' }) as unknown as typeof fetch
   const result = await tasksApi.getVariantById('v1')
 
   expect(result).toEqual({ id: 'v1' })
 })
 
 test('checkVariant отправляет POST /check с ответами', async () => {
-  globalThis.fetch = mockFetch({ totalTasks: 0, correctTasks: 0, details: [] }) as unknown as typeof fetch
-  await tasksApi.checkVariant(
-    { variantId: 'v1', studentName: 'S', answers: { js1: '1' } },
-    []
-  )
+  globalThis.fetch = mockJson({ totalTasks: 0, correctTasks: 0, details: [] }) as unknown as typeof fetch
+  await tasksApi.checkVariant({
+    variantId: 'v1',
+    studentName: 'S',
+    answers: { js1: '1' }
+  })
 
   const call = lastCall()
 

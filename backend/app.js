@@ -30,6 +30,8 @@ const DB_PATH = process.env.DB_PATH
   ? path.resolve(process.env.DB_PATH)
   : path.join(__dirname, 'db.json')
 
+let dbLoadFailed = false
+
 function loadDb() {
   if (!fs.existsSync(DB_PATH)) {
     return { variants: [], results: [] }
@@ -45,6 +47,7 @@ function loadDb() {
       results: Array.isArray(parsed.results) ? parsed.results : []
     }
   } catch (error) {
+    dbLoadFailed = true
     console.error(`Ошибка чтения ${DB_PATH}:`, error.message)
     const backupPath = `${DB_PATH}.broken`
     try {
@@ -58,6 +61,10 @@ function loadDb() {
 }
 
 function saveDb() {
+  if (dbLoadFailed) {
+    console.error('Сохранение отключено: db.json повреждён. Исправьте файл и перезапустите сервер.')
+    return
+  }
   fs.writeFileSync(DB_PATH, JSON.stringify({ variants: variantsDb, results: resultsDb }, null, 2))
 }
 
@@ -76,6 +83,16 @@ const db = loadDb()
 let variantsDb = db.variants || []
 let resultsDb = db.results || []
 
+const TEACHER_TOKEN = process.env.TEACHER_TOKEN || 'teacher-secret'
+
+const requireTeacher = (req, res, next) => {
+  const auth = req.headers.authorization
+  if (auth !== `Bearer ${TEACHER_TOKEN}`) {
+    return res.status(401).json({ error: 'Требуется авторизация преподавателя' })
+  }
+  next()
+}
+
 app.get('/api/tasks', (_req, res) => {
   res.json(MOCK_TASKS.map(toPublicTask))
 })
@@ -86,18 +103,18 @@ app.get('/api/variants/:id', (req, res) => {
   res.json(toPublicVariant(variant))
 })
 
-app.post('/api/variants', (req, res) => {
+app.post('/api/variants', requireTeacher, (req, res) => {
   const variant = req.body
   variantsDb.push(variant)
   saveDb()
   res.json(variant)
 })
 
-app.get('/api/variants', (req, res) => {
+app.get('/api/variants', requireTeacher, (_req, res) => {
   res.json(variantsDb)
 })
 
-app.delete('/api/variants/:id', (req, res) => {
+app.delete('/api/variants/:id', requireTeacher, (req, res) => {
   variantsDb = variantsDb.filter((v) => v.id !== req.params.id)
   saveDb()
   res.json({ success: true })
@@ -147,10 +164,8 @@ app.post('/api/check', (req, res) => {
     }
   })
 
-  // Студенту — без correctAnswer
   const publicResult = { totalTasks: tasks.length, correctTasks, details }
 
-  // Преподавателю — с correctAnswer
   const fullDetails = details.map((d, i) => ({
     ...d,
     correctAnswer: tasks[i].correctAnswer
@@ -164,11 +179,11 @@ app.post('/api/check', (req, res) => {
   res.json(publicResult)
 })
 
-app.get('/api/results', (req, res) => {
+app.get('/api/results', requireTeacher, (_req, res) => {
   res.json(resultsDb)
 })
 
-app.put('/api/results/:recordId/task/:taskId', (req, res) => {
+app.put('/api/results/:recordId/task/:taskId', requireTeacher, (req, res) => {
   const { recordId, taskId } = req.params
   const { correct } = req.body
   const record = resultsDb.find((r) => r.id === recordId)
@@ -183,7 +198,7 @@ app.put('/api/results/:recordId/task/:taskId', (req, res) => {
   res.json({ success: true })
 })
 
-app.delete('/api/results', (req, res) => {
+app.delete('/api/results', requireTeacher, (_req, res) => {
   resultsDb = []
   saveDb()
   res.json({ success: true, message: 'Все результаты удалены' })

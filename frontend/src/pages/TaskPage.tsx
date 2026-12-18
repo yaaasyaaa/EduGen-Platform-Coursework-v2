@@ -99,10 +99,11 @@ export const TaskPage: React.FC = () => {
     }
 
     try {
-      const res = await tasksApi.checkVariant(
-        { variantId: variant.id, studentName, answers },
-        variant.tasks
-      )
+      const res = await tasksApi.checkVariant({
+        variantId: variant.id,
+        studentName,
+        answers
+      })
 
       setResult(res)
       localStorage.removeItem(`draft_${variant.id}`)

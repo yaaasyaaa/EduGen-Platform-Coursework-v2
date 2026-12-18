@@ -33,6 +33,7 @@
 * `tests/db.test.js` — тесты загрузки/сохранения `db.json` (обработка отсутствующего и повреждённого файла).
 * `eslint.config.js` — конфигурация ESLint (flat config).
 * `db.json` — локальный файл хранения вариантов и результатов (в `.gitignore`).
+* `db.js` — функции `loadDb`/`saveDb` и путь к `db.json` (если вынесены из `app.js`).
 
 ## 2. Модели данных и API (серверная часть)
 
@@ -47,18 +48,19 @@
 * **AnswerRecord (Результат)**: `id`, `variantTitle`, `studentName`, `result` (`VariantCheckResult`).
 
 **Реализованные эндпоинты API:**
-* `GET /api/tasks` — получение списка всех заданий из банка.
-* `POST /api/variants` — создание варианта преподавателем.
-* `GET /api/variants` — список созданных вариантов.
-* `GET /api/variants/:id` — получение варианта по `id` (404, если не найден).
-* `DELETE /api/variants/:id` — удаление варианта.
-* `POST /api/check` — отправка ответов студентом. Сервер берёт задания **из сохранённого варианта по `variantId`**, а не из тела запроса, поэтому клиент не может подменить эталонные ответы. Тесты проверяются по индексу, теория — по длине (не менее 15 символов) и наличию ключевого слова. Возвращает детальный результат **без поля `correctAnswer`**.
-* `GET /api/results` — получение преподавателем списка всех сданных работ (с `correctAnswer` в `details`, чтобы преподаватель видел правильный ответ).
-* `PUT /api/results/:recordId/task/:taskId` — ручная корректировка статуса ответа преподавателем с пересчётом `correctTasks`.
-* `DELETE /api/results` — сброс всей статистики.
-* `GET /api/tasks` и `GET /api/variants/:id` возвращают задания **без поля `correctAnswer`** (функции `toPublicTask` / `toPublicVariant`), чтобы студент не мог подсмотреть правильный ответ.
+* `GET /api/tasks` — получение списка всех заданий из банка **без поля `correctAnswer`** (`toPublicTask`).
+* `POST /api/variants` — создание варианта преподавателем (требует `Authorization: Bearer teacher-secret`).
+* `GET /api/variants` — список созданных вариантов (требует токен).
+* `GET /api/variants/:id` — получение варианта по `id` (404, если не найден); задания возвращаются **без `correctAnswer`** (`toPublicVariant`).
+* `DELETE /api/variants/:id` — удаление варианта (требует токен).
+* `POST /api/check` — отправка ответов студентом (публичный). Сервер берёт задания **из сохранённого варианта по `variantId`**, а не из тела запроса, поэтому клиент не может подменить эталонные ответы. Тесты проверяются по индексу, теория — по длине (не менее 15 символов) и наличию ключевого слова. Возвращает детальный результат **без поля `correctAnswer`**.
+* `GET /api/results` — получение преподавателем списка всех сданных работ (с `correctAnswer` в `details`, требует токен).
+* `PUT /api/results/:recordId/task/:taskId` — ручная корректировка статуса ответа преподавателем с пересчётом `correctTasks` (требует токен).
+* `DELETE /api/results` — сброс всей статистики (требует токен).
 
-**Хранение данных:** варианты и результаты сохраняются в `db.json` через `fs.writeFileSync` (`saveDb`) после каждого изменения и загружаются при старте через `fs.readFileSync` (`loadDb`). Путь к файлу привязан к директории модуля (`fileURLToPath`/`__dirname`), а не к текущей рабочей директории. Если `db.json` отсутствует — стартуем с пустыми массивами; если файл повреждён — он логируется, копируется в `db.json.broken`, после чего сервер продолжает работу с пустыми массивами. Данные переживают перезапуск сервера. В MVP используется файловое хранилище вместо полноценной СУБД.
+Управляющие эндпоинты (`POST /api/variants`, `GET /api/variants`, `DELETE /api/variants/:id`, `GET /api/results`, `PUT /api/results/:recordId/task/:taskId`, `DELETE /api/results`) защищены серверной проверкой заголовка `Authorization: Bearer teacher-secret` (`requireTeacher`). Публичные: `GET /api/tasks`, `GET /api/variants/:id`, `POST /api/check`. Это простая токен-авторизация для MVP, не JWT.
+
+**Хранение данных:** варианты и результаты сохраняются в `db.json` через `fs.writeFileSync` (`saveDb`) после каждого изменения и загружаются при старте через `fs.readFileSync` (`loadDb`). Путь к файлу привязан к директории модуля (`fileURLToPath`/`__dirname`), а не к текущей рабочей директории. Если `db.json` отсутствует — стартуем с пустыми массивами; если файл повреждён — он логируется, копируется в `db.json.broken`, запись отключается (`dbLoadFailed`), и сервер не перезаписывает данные пустым массивом до ручного восстановления файла. В MVP используется файловое хранилище вместо полноценной СУБД.
 
 ## 3. Используемые библиотеки и их версии
 **Frontend и UI-библиотека:**
@@ -98,8 +100,8 @@
 Взаимодействие с сервером происходит через модуль `frontend/src/api/tasksApi.ts`, который использует нативный браузерный `fetch` для обмена JSON-данными с `backend` по адресу `http://localhost:3001`.
 
 ## 7. Тестирование и качество кода
-* **Backend:** Jest + Supertest, **28 тестов** (`tests/check.test.js`, `tests/db.test.js`), покрытие `app.js` — **99.04% Statements / 98.93% Lines / 100% Functions / 76.74% Branches**; ESLint flat config (`eslint.config.js`) с правилами форматирования.
-* **Frontend:** Jest + React Testing Library, **36 тестов** (страницы, компоненты, API-слой, роутинг), покрытие — **94.55% Statements / 95.95% Lines / 90.42% Functions / 81.11% Branches**; ESLint.
-* **UI-библиотека:** Jest + React Testing Library, тесты на каждый компонент; ESLint.
-* В `frontend/jest.config.ts` заданы `collectCoverageFrom` и `coverageThreshold` (Statements ≥ 80, Branches ≥ 60, Functions ≥ 80, Lines ≥ 80), поэтому `npm run test:coverage` падает при регрессии покрытия.
+* **Backend:** Jest + Supertest, **32 теста** (`tests/check.test.js`, `tests/db.test.js`), покрытие `app.js` — **97.41% Statements / 97.14% Lines / 100% Functions / 77.55% Branches**; ESLint flat config (`eslint.config.js`) с правилами форматирования.
+* **Frontend:** Jest + React Testing Library, **44 теста** (страницы, компоненты, API-слой, роутинг), покрытие — **94.62% Statements / 96% Lines / 90.52% Functions / 81.37% Branches**; ESLint.
+* **UI-библиотека:** Jest + React Testing Library, **19 тестов**, покрытие 100% по всем метрикам; ESLint.
+* В `frontend/jest.config.ts` заданы `collectCoverageFrom` и `coverageThreshold` (90/80/90/90), в `ui-library/jest.config.ts` — 90/90/90/90, поэтому `npm run test:coverage` падает при регрессии покрытия.
 * Команды воспроизведения: `cd backend && npm run test:coverage`, `cd frontend && npm run test:coverage`, `cd ui-library && npm run test:coverage`.
