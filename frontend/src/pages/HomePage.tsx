@@ -6,7 +6,7 @@ import { Link } from 'react-router-dom'
 export const HomePage: React.FC = () => {
   return (
     <div>
-      <h1>Добро пожаловать в EduGenBot!</h1>
+      <h1>Добро пожаловать в EduGenPlatform!</h1>
       <p style={{ marginBottom: '30px', color: '#64748b' }}>Платформа для автоматической генерации и проверки заданий.</p>
       
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '20px' }}>
