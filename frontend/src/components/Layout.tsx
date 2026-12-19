@@ -32,7 +32,7 @@ export const Layout: React.FC = () => {
         <button className="hamburger" onClick={() => setIsMenuOpen(!isMenuOpen)}>
           ☰
         </button>
-        <span>EduGenBot</span>
+        <span>EduGenPlatform</span>
       </header>
 
       {/* Оверлей (затемнение), который закрывает меню при клике на него */}
