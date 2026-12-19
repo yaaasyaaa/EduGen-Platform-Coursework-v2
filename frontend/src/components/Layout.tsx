@@ -41,7 +41,7 @@ export const Layout: React.FC = () => {
       {/* Боковое меню */}
       <aside className={`sidebar ${isMenuOpen ? 'open' : ''}`}>
         <h2 style={{ color: '#38bdf8', textAlign: 'center', marginBottom: '40px', fontSize: '1.5rem', letterSpacing: '1px' }}>
-          EduGenBot
+          EduGenPlatform
         </h2>
         <nav style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           <NavLink to="/" style={navStyle} onClick={closeMenu}>🏠 Главная</NavLink>
